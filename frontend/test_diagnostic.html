@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Request Form</title>
+    <style>
+        body { font-family:Arial; margin:20px; background:#f5f5f5; }
+        .container { max-width:600px; margin:0 auto; background:#fff; padding:20px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,0.1); }
+        .test-section { margin:20px 0; padding:15px; border:1px solid #ddd; border-radius:8px; background:#fafafa; }
+        .test-result { padding:10px; border-radius:4px; margin:5px 0; font-family:monospace; font-size:12px; }
+        .success { background:#d4edda; color:#155724; border:1px solid #c3e6cb; }
+        .error { background:#f8d7da; color:#721c24; border:1px solid #f5c6cb; }
+        .info { background:#d1ecf1; color:#0c5460; border:1px solid #bee5eb; }
+        button { background:#007bff; color:white; border:none; padding:10px 20px; border-radius:4px; cursor:pointer; margin:5px 0; }
+        button:hover { background:#0056b3; }
+        input[type="file"] { margin:10px 0; }
+        #imagePreview { margin:10px 0; max-width:200px; }
+        #imagePreview img { max-width:100%; border-radius:4px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Request Form Diagnostics</h1>
+        
+        <div class="test-section">
+            <h3>Step 1: Check Database</h3>
+            <button onclick="checkDatabase()">Check Database</button>
+            <div id="dbResult"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>Step 2: Test Form Submission WITH Image</h3>
+            <form id="testForm">
+                <input type="text" name="dish_name" placeholder="Dish name" value="Test Dish" required>
+                <input type="text" name="about" placeholder="About" value="Test description" required>
+                <input type="file" name="dish_image" id="testImage" accept="image/*">
+                <div id="imagePreview"></div>
+                <button type="button" onclick="testSubmit()">Submit & Check Results</button>
+            </form>
+            <div id="submitResult"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>Step 3: View All Requests in Database</h3>
+            <button onclick="viewAllRequests()">View Requests</button>
+            <div id="requestsList"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>Browser Console Output</h3>
+            <p>Open browser console (F12) and check console logs for detailed diagnostic info</p>
+        </div>
+    </div>
+
+    <script>
+        // File preview
+        document.getElementById('testImage').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            const preview = document.getElementById('imagePreview');
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    preview.innerHTML = '<img src="' + e.target.result + '" alt="Preview">';
+                };
+                reader.readAsDataURL(file);
+            } else {
+                preview.innerHTML = '';
+            }
+        });
+
+        async function checkDatabase() {
+            const result = document.getElementById('dbResult');
+            result.innerHTML = '<div class="test-result info">Loading...</div>';
+            try {
+                const resp = await fetch('../backend/check_requests_db.php');
+                const data = await resp.json();
+                console.log('Database check:', data);
+                
+                if (data.status === 'success') {
+                    result.innerHTML = '<div class="test-result success">' +
+                        '<strong>✓ Database Connected</strong><br>' +
+                        'Total requests in DB: <strong>' + data.total_requests + '</strong><br>' +
+                        '<br>Recent requests:<br>' +
+                        data.requests.map(r => 
+                            'ID:' + r.id + ' | Dish:' + r.dish_name + ' | Image:' + (r.image ? '✓ ' + r.image : '✗ None')
+                        ).join('<br>') +
+                    '</div>';
+                } else {
+                    result.innerHTML = '<div class="test-result error"><strong>✗ Error:</strong> ' + data.message + '</div>';
+                }
+            } catch(e) {
+                result.innerHTML = '<div class="test-result error"><strong>✗ Network Error:</strong> ' + e.message + '</div>';
+                console.error('DB check error:', e);
+            }
+        }
+
+        async function testSubmit() {
+            const form = document.getElementById('testForm');
+            const fd = new FormData(form);
+            const result = document.getElementById('submitResult');
+            
+            // Check FormData contents
+            console.log('=== FORM DATA DEBUG ===');
+            for (let pair of fd.entries()) {
+                if (pair[1] instanceof File) {
+                    console.log(pair[0] + ': File - ' + pair[1].name + ' (' + pair[1].size + ' bytes)');
+                } else {
+                    console.log(pair[0] + ': ' + pair[1]);
+                }
+            }
+            
+            result.innerHTML = '<div class="test-result info">Submitting...</div>';
+            try {
+                const resp = await fetch('../backend/add_request.php', {method:'POST', body:fd});
+                const respTxt = await resp.text();
+                console.log('Raw response:', respTxt);
+                
+                const data = JSON.parse(respTxt);
+                console.log('Parsed response:', data);
+                
+                if (data.status === 'success') {
+                    result.innerHTML = '<div class="test-result success"><strong>✓ Request Submitted</strong><br>' +
+                        'Request ID: ' + data.request_id + '<br>' +
+                        'Image saved: <strong>' + (data.image_saved ? 'YES ✓' : 'NO ✗') + '</strong><br>' +
+                        (data.image_name ? 'Filename: ' + data.image_name : 'No filename') +
+                    '</div>';
+                } else {
+                    result.innerHTML = '<div class="test-result error"><strong>✗ Error:</strong> ' + data.message + '</div>';
+                }
+            } catch(e) {
+                result.innerHTML = '<div class="test-result error"><strong>✗ Error:</strong> ' + e.message + '</div>';
+                console.error('Submit error:', e);
+            }
+        }
+
+        async function viewAllRequests() {
+            const result = document.getElementById('requestsList');
+            result.innerHTML = '<div class="test-result info">Loading...</div>';
+            try {
+                const resp = await fetch('../backend/get_requests.php');
+                const respTxt = await resp.text();
+                const data = JSON.parse(respTxt);
+                
+                console.log('All requests:', data);
+                
+                if (data.status === 'success' && data.requests.length > 0) {
+                    result.innerHTML = '<div class="test-result success"><strong>Requests found:</strong><br>' +
+                        data.requests.map((r, i) => {
+                            return (i+1) + '. ' + r.dish_name + 
+                                ' (Image: ' + (r.image ? '<strong>' + r.image + '</strong>' : 'None') + ') ' +
+                                ' Status: ' + r.status;
+                        }).join('<br>') +
+                    '</div>';
+                } else {
+                    result.innerHTML = '<div class="test-result info">No requests found</div>';
+                }
+            } catch(e) {
+                result.innerHTML = '<div class="test-result error"><strong>✗ Error:</strong> ' + e.message + '</div>';
+                console.error('View error:', e);
+            }
+        }
+
+        // Auto-run database check on page load
+        window.addEventListener('load', () => {
+            console.log('Test page loaded. Click "Check Database" to start diagnostics.');
+        });
+    </script>
+</body>
+</html>
